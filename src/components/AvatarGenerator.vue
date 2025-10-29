@@ -28,6 +28,24 @@
       </div>
 
       <div class="row">
+        <label>种子：</label>
+        <input class="seed-input" v-model="seed" placeholder="留空为非确定性" @change="generate" />
+        <button class="btn" @click="randomizeSeed">🎲 随机种子</button>
+
+        <template v-if="styleType === 'animal'">
+          <label class="ml">动物种类：</label>
+          <select v-model="animalSpecies" @change="generate">
+            <option value="auto">自动</option>
+            <option value="cat">猫</option>
+            <option value="dog">狗</option>
+            <option value="bear">熊</option>
+            <option value="rabbit">兔</option>
+            <option value="fox">狐</option>
+          </select>
+        </template>
+      </div>
+
+      <div class="row">
         <button class="btn" @click="generate">生成随机头像</button>
         <button class="btn" @click="downloadPng">导出 PNG</button>
         <button class="btn" @click="downloadSvg">导出 SVG</button>
@@ -45,6 +63,8 @@ const bgColor = ref('#e0e0e0')
 const cornerRadius = ref(16)
 const canvasRef = ref(null)
 const styleType = ref('human') // 'human' | 'animal'
+const seed = ref('')
+const animalSpecies = ref('auto') // auto | cat | dog | bear | rabbit | fox
 
 // Preview canvas size: keep around ~256-384px visually
 const pixelScale = computed(() => {
@@ -86,23 +106,24 @@ function pickPalette() {
 
 function randomSkinPalette() {
   // skin tones around warm hues
-  const base = (20 + Math.random() * 40) % 360
-  const skin = hslToHex(base, 35 + Math.random() * 20, 70 + Math.random() * 10)
-  const hair = hslToHex((base + 20) % 360, 25 + Math.random() * 20, 20 + Math.random() * 10)
+  const base = (20 + rnd() * 40) % 360
+  const skin = hslToHex(base, 35 + rnd() * 20, 70 + rnd() * 10)
+  const hair = hslToHex((base + 20) % 360, 25 + rnd() * 20, 20 + rnd() * 10)
   const accent = hslToHex((base + 320) % 360, 60, 50)
   return { skin, hair, accent }
 }
 
 function randomFurPalette() {
-  const base = (Math.random() * 360)
-  const fur = hslToHex(base, 35 + Math.random() * 30, 45 + Math.random() * 20)
-  const inner = hslToHex((base + 20) % 360, 25 + Math.random() * 20, 75 + Math.random() * 10)
-  const dark = hslToHex((base + 200) % 360, 40 + Math.random() * 20, 18 + Math.random() * 10)
+  const base = (rnd() * 360)
+  const fur = hslToHex(base, 35 + rnd() * 30, 45 + rnd() * 20)
+  const inner = hslToHex((base + 20) % 360, 25 + rnd() * 20, 75 + rnd() * 10)
+  const dark = hslToHex((base + 200) % 360, 40 + rnd() * 20, 18 + rnd() * 10)
   return { fur, inner, dark }
 }
 
 function mirrorXOf(x) { return gridSize.value - 1 - x }
 function pushCell(x, y, color) {
+  if (x < 0 || y < 0 || x >= gridSize.value || y >= gridSize.value) return
   filledCells.value.push({ x, y, color })
   const mx = mirrorXOf(x)
   if (mx !== x) filledCells.value.push({ x: mx, y, color })
@@ -120,6 +141,30 @@ function fillCircleSym(cx, cy, r, color) {
   }
 }
 
+function fillEllipseSym(cx, cy, rx, ry, color) {
+  const G = gridSize.value
+  const half = Math.ceil(G / 2)
+  for (let y = 0; y < G; y++) {
+    for (let x = 0; x < half; x++) {
+      const dx = (x + 0.5) - cx
+      const dy = (y + 0.5) - cy
+      if ((dx*dx)/(rx*rx) + (dy*dy)/(ry*ry) <= 1) pushCell(x, y, color)
+    }
+  }
+}
+
+function fillDiamondSym(cx, cy, r, color) {
+  const G = gridSize.value
+  const half = Math.ceil(G / 2)
+  for (let y = 0; y < G; y++) {
+    for (let x = 0; x < half; x++) {
+      const dx = Math.abs((x + 0.5) - cx)
+      const dy = Math.abs((y + 0.5) - cy)
+      if (dx + dy <= r) pushCell(x, y, color)
+    }
+  }
+}
+
 function fillRectSym(x, y, w, h, color) {
   for (let j = 0; j < h; j++) {
     for (let i = 0; i < w; i++) {
@@ -132,67 +177,144 @@ function generateHuman() {
   const G = gridSize.value
   const cx = (G - 1) / 2
   const cy = (G - 1) / 2
-  const r = Math.floor(G * (0.38 + Math.random() * 0.07))
+  const r = Math.floor(G * (0.38 + rnd() * 0.07))
   const { skin, hair, accent } = randomSkinPalette()
 
   filledCells.value = []
 
-  // Head base
-  fillCircleSym(cx, cy, r, skin)
+  // Face shape
+  const faceShapes = ['round', 'oval', 'square', 'diamond', 'long']
+  const faceShape = rndChoice(faceShapes)
+  if (faceShape === 'round') fillCircleSym(cx, cy, r, skin)
+  else if (faceShape === 'oval') fillEllipseSym(cx, cy, r, Math.floor(r * 1.2), skin)
+  else if (faceShape === 'square') fillRectSym(Math.floor(cx - r), Math.floor(cy - r), Math.floor(r * 2), Math.floor(r * 2), skin)
+  else if (faceShape === 'diamond') fillDiamondSym(cx, cy, r, skin)
+  else fillEllipseSym(cx, cy, Math.floor(r * 0.9), Math.floor(r * 1.3), skin)
 
-  // Hair: upper cap inside head
-  const hairline = Math.floor(cy - r * (0.25 + Math.random() * 0.15))
-  for (let y = 0; y < hairline; y++) {
-    for (let x = 0; x < Math.ceil(G / 2); x++) {
-      const dx = (x + 0.5) - cx
-      const dy = (y + 0.5) - cy
-      if (dx*dx + dy*dy <= r*r) {
-        if (Math.random() < 0.95) pushCell(x, y, hair)
+  // Hair styles
+  const hairStyles = ['short', 'bangs', 'cap', 'side', 'bald']
+  const hairStyle = rndChoice(hairStyles)
+  const hairline = Math.floor(cy - r * (0.24 + rnd() * 0.15))
+  if (hairStyle !== 'bald') {
+    for (let y = 0; y < hairline; y++) {
+      for (let x = 0; x < Math.ceil(G / 2); x++) {
+        const dx = (x + 0.5) - cx
+        const dy = (y + 0.5) - cy
+        const inside = (() => {
+          if (faceShape === 'round') return dx*dx + dy*dy <= r*r
+          if (faceShape === 'oval') return (dx*dx)/(r*r) + (dy*dy)/((r*1.2)*(r*1.2)) <= 1
+          if (faceShape === 'square') return Math.abs(dx) <= r && Math.abs(dy) <= r
+          if (faceShape === 'diamond') return Math.abs(dx) + Math.abs(dy) <= r
+          return (dx*dx)/((r*0.9)*(r*0.9)) + (dy*dy)/((r*1.3)*(r*1.3)) <= 1
+        })()
+        if (inside) {
+          const density = hairStyle === 'cap' ? 0.98 : hairStyle === 'bangs' ? 0.92 : 0.86
+          if (rnd() < density) pushCell(x, y, hair)
+        }
       }
     }
   }
 
   // Eyes
-  const eyeY = Math.floor(cy - r * (0.18 + Math.random() * 0.08))
-  const eyeW = Math.max(1, Math.floor(G * 0.04))
-  const eyeH = Math.max(1, Math.floor(G * 0.04))
+  const eyeStyles = ['dot', 'dash', 'block']
+  const eyeStyle = rndChoice(eyeStyles)
+  const eyeY = Math.floor(cy - r * (0.18 + rnd() * 0.08))
+  let eyeW = Math.max(1, Math.floor(G * 0.04))
+  let eyeH = Math.max(1, Math.floor(G * 0.04))
   const eyeGap = Math.max(2, Math.floor(r * 0.35))
+  if (eyeStyle === 'dash') { eyeW += 1 }
+  if (eyeStyle === 'block') { eyeH += 1 }
   const leftEyeX = Math.floor(cx - eyeGap - eyeW)
   fillRectSym(leftEyeX, eyeY, eyeW, eyeH, '#111')
 
-  // Nose (two-pixel vertical, centered-ish)
+  // Brows
+  const browStyles = ['none', 'thin', 'thick']
+  const browStyle = rndChoice(browStyles)
+  if (browStyle !== 'none') {
+    const browY = eyeY - 1
+    const browH = browStyle === 'thick' ? 2 : 1
+    const browW = eyeW + 1
+    const browX = leftEyeX
+    fillRectSym(browX, browY, browW, browH, '#222')
+  }
+
+  // Nose
   const noseY = Math.floor(cy)
-  const noseXLeft = Math.floor(cx - 1)
-  fillRectSym(noseXLeft, noseY, 1, Math.max(1, Math.floor(G * 0.03)), '#333')
+  const noseH = Math.max(1, Math.floor(G * 0.03))
+  fillRectSym(Math.floor(cx - 1), noseY, 1, noseH, '#333')
 
   // Mouth
-  const mouthY = Math.floor(cy + r * (0.22 + Math.random() * 0.08))
+  const mouthStyles = ['flat', 'smile', 'open']
+  const mouthStyle = rndChoice(mouthStyles)
+  const mouthY = Math.floor(cy + r * (0.22 + rnd() * 0.08))
   const mouthW = Math.max(2, Math.floor(G * 0.06))
   const mouthXLeft = Math.floor(cx - mouthW - 1)
-  fillRectSym(mouthXLeft, mouthY, mouthW, 1, accent)
+  if (mouthStyle === 'flat') fillRectSym(mouthXLeft, mouthY, mouthW, 1, accent)
+  else if (mouthStyle === 'open') fillRectSym(mouthXLeft, mouthY, mouthW, 2, accent)
+  else { // smile: split into two dashes
+    const part = Math.max(2, Math.floor(mouthW * 0.45))
+    fillRectSym(mouthXLeft, mouthY, part, 1, accent)
+    fillRectSym(mouthXLeft + mouthW - part, mouthY, part, 1, accent)
+  }
+
+  // Ears
+  const earStyles = ['small', 'medium', 'none']
+  const earStyle = rndChoice(earStyles)
+  if (earStyle !== 'none') {
+    const earH = earStyle === 'medium' ? Math.max(2, Math.floor(r * 0.25)) : Math.max(1, Math.floor(r * 0.18))
+    const earW = Math.max(1, Math.floor(r * 0.18))
+    const earY = Math.floor(cy - r * 0.05)
+    const earXLeft = Math.floor(cx - r - earW)
+    fillRectSym(earXLeft, earY, earW, earH, skin)
+  }
 }
 
 function generateAnimal() {
   const G = gridSize.value
   const cx = (G - 1) / 2
   const cy = (G - 1) / 2
-  const r = Math.floor(G * (0.40 + Math.random() * 0.06))
-  const { fur, inner, dark } = randomFurPalette()
+  const r = Math.floor(G * (0.40 + rnd() * 0.06))
+
+  // Species choose + palette
+  const speciesList = ['cat', 'dog', 'bear', 'rabbit', 'fox']
+  const species = animalSpecies.value === 'auto' ? rndChoice(speciesList) : animalSpecies.value
+  const { fur, inner, dark } = randomFurPaletteFor(species)
 
   filledCells.value = []
 
-  // Head base (round)
-  fillCircleSym(cx, cy, r, fur)
+  // Head shape per species
+  if (species === 'bear') fillCircleSym(cx, cy, r, fur)
+  else if (species === 'rabbit') fillEllipseSym(cx, cy, Math.floor(r * 0.95), Math.floor(r * 1.15), fur)
+  else if (species === 'fox') fillDiamondSym(cx, cy, r, fur)
+  else fillCircleSym(cx, cy, r, fur)
 
-  // Ears (triangles near top)
-  const earSize = Math.max(2, Math.floor(r * 0.35))
-  const earBaseY = Math.floor(cy - r - 1)
-  const earBaseX = Math.floor(cx - r * 0.65)
-  for (let i = 0; i < earSize; i++) {
-    for (let j = 0; j <= i; j++) {
-      pushCell(earBaseX + j, earBaseY + i, fur)
-      if (Math.random() < 0.8) pushCell(earBaseX + j + 1, earBaseY + i + 1, inner)
+  // Ears per species
+  if (species === 'cat' || species === 'fox') {
+    const earSize = Math.max(2, Math.floor(r * 0.35))
+    const earY = Math.max(0, Math.floor(cy - r - 1))
+    const earX = Math.floor(cx - r * 0.65)
+    for (let i = 0; i < earSize; i++) {
+      for (let j = 0; j <= i; j++) {
+        pushCell(earX + j, earY + i, fur)
+        if (rnd() < 0.7) pushCell(earX + j + 1, earY + i + 1, inner)
+      }
     }
+  } else if (species === 'dog') {
+    const earH = Math.max(2, Math.floor(r * 0.40))
+    const earW = Math.max(1, Math.floor(r * 0.22))
+    const earY = Math.floor(cy - r * 0.10)
+    const earXLeft = Math.floor(cx - r - earW)
+    fillRectSym(earXLeft, earY, earW, earH, fur)
+  } else if (species === 'bear') {
+    const er = Math.max(1, Math.floor(r * 0.25))
+    fillCircleSym(Math.floor(cx - r * 0.55), Math.floor(cy - r * 0.80), er, fur)
+    fillCircleSym(Math.floor(cx + r * 0.55), Math.floor(cy - r * 0.80), er, fur)
+  } else if (species === 'rabbit') {
+    const earH = Math.max(2, Math.floor(r * 0.90))
+    const earW = Math.max(1, Math.floor(r * 0.18))
+    const earY = Math.max(0, Math.floor(cy - r - earH * 0.2))
+    const earXLeft = Math.floor(cx - r * 0.45)
+    fillRectSym(earXLeft, earY, earW, earH, inner)
   }
 
   // Eyes
@@ -203,21 +325,20 @@ function generateAnimal() {
   const leftEyeX = Math.floor(cx - eyeGap - eyeW)
   fillRectSym(leftEyeX, eyeY, eyeW, eyeH, '#111')
 
-  // Nose (small triangle-ish)
+  // Nose
   const noseY = Math.floor(cy)
   const noseXLeft = Math.floor(cx - 1)
   fillRectSym(noseXLeft, noseY, 1, 1, dark)
   fillRectSym(noseXLeft, noseY + 1, 1, 1, dark)
 
-  // Muzzle (lighter block below nose)
+  // Muzzle
   const muzzleY = noseY + 1
   const muzzleW = Math.max(2, Math.floor(G * 0.10))
   const muzzleH = Math.max(1, Math.floor(G * 0.06))
   const muzzleXLeft = Math.floor(cx - muzzleW - 1)
-  const muzzleColor = inner
-  fillRectSym(muzzleXLeft, muzzleY, muzzleW, muzzleH, muzzleColor)
+  fillRectSym(muzzleXLeft, muzzleY, muzzleW, muzzleH, inner)
 
-  // Whiskers (lines on cheeks)
+  // Whiskers
   const whiskerY = muzzleY + Math.max(0, Math.floor(muzzleH / 2))
   for (let k = 0; k < 2; k++) {
     const y = whiskerY + k
@@ -228,12 +349,68 @@ function generateAnimal() {
 }
 
 function generate() {
+  updateRng()
   if (styleType.value === 'human') {
     generateHuman()
   } else {
     generateAnimal()
   }
   renderAll()
+}
+
+// -------- Seeded RNG & helpers ---------
+function xmur3(str) {
+  let h = 1779033703 ^ str.length
+  for (let i = 0; i < str.length; i++) {
+    h = Math.imul(h ^ str.charCodeAt(i), 3432918353)
+    h = h << 13 | h >>> 19
+  }
+  return function() {
+    h = Math.imul(h ^ (h >>> 16), 2246822507)
+    h = Math.imul(h ^ (h >>> 13), 3266489909)
+    h = h ^ (h >>> 16)
+    return h >>> 0
+  }
+}
+function mulberry32(a) {
+  return function() {
+    let t = a += 0x6D2B79F5
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+let randomFn = Math.random
+function updateRng() {
+  const s = (seed.value || '').trim()
+  if (!s) { randomFn = Math.random; return }
+  const h = xmur3(s)()
+  randomFn = mulberry32(h)
+}
+function rnd() { return randomFn() }
+function rndInt(min, max) { return Math.floor(rnd() * (max - min + 1)) + min }
+function rndChoice(arr) { return arr[Math.floor(rnd() * arr.length)] }
+
+function randomizeSeed() {
+  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789'
+  let s = ''
+  for (let i = 0; i < 8; i++) s += chars[Math.floor(Math.random() * chars.length)]
+  seed.value = s
+  generate()
+}
+
+function randomFurPaletteFor(spec) {
+  const hue = {
+    cat: rndChoice([25, 30, 200, 210, 0, 15]),
+    dog: rndChoice([20, 30, 40, 200, 0]),
+    bear: rndChoice([25, 30, 35]),
+    rabbit: rndChoice([210, 220, 10]),
+    fox: rndChoice([20, 25])
+  }[spec] ?? rnd() * 360
+  const fur = hslToHex(hue, 30 + rnd() * 25, 40 + rnd() * 20)
+  const inner = hslToHex((hue + 20) % 360, 20 + rnd() * 25, 75 + rnd() * 10)
+  const dark = hslToHex((hue + 200) % 360, 50, 18 + rnd() * 10)
+  return { fur, inner, dark }
 }
 
 function drawRoundedRect(ctx, w, h, r) {
