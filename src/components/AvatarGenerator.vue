@@ -10,6 +10,9 @@
         <select v-model="styleType" @change="generate">
           <option value="human">人物</option>
           <option value="animal">动物</option>
+          <option value="plant">植物</option>
+          <option value="object">物品</option>
+          <option value="emoji">表情</option>
         </select>
 
         <label>尺寸：</label>
@@ -32,6 +35,15 @@
         <input class="seed-input" v-model="seed" placeholder="留空为非确定性" @change="generate" />
         <button class="btn" @click="randomizeSeed">🎲 随机种子</button>
 
+        <template v-if="styleType === 'human'">
+          <label class="ml">性别：</label>
+          <select v-model="humanGender" @change="generate">
+            <option value="auto">随机</option>
+            <option value="male">男性</option>
+            <option value="female">女性</option>
+          </select>
+        </template>
+
         <template v-if="styleType === 'animal'">
           <label class="ml">动物种类：</label>
           <select v-model="animalSpecies" @change="generate">
@@ -41,6 +53,47 @@
             <option value="bear">熊</option>
             <option value="rabbit">兔</option>
             <option value="fox">狐</option>
+            <option value="panda">熊猫</option>
+            <option value="tiger">老虎</option>
+            <option value="lion">狮子</option>
+            <option value="wolf">狼</option>
+            <option value="deer">鹿</option>
+          </select>
+        </template>
+
+        <template v-if="styleType === 'plant'">
+          <label class="ml">植物类型：</label>
+          <select v-model="plantType" @change="generate">
+            <option value="auto">自动</option>
+            <option value="flower">花朵</option>
+            <option value="tree">树木</option>
+            <option value="cactus">仙人掌</option>
+            <option value="mushroom">蘑菇</option>
+            <option value="leaf">叶子</option>
+          </select>
+        </template>
+
+        <template v-if="styleType === 'object'">
+          <label class="ml">物品类型：</label>
+          <select v-model="objectType" @change="generate">
+            <option value="auto">自动</option>
+            <option value="gem">宝石</option>
+            <option value="food">食物</option>
+            <option value="tool">工具</option>
+            <option value="house">房屋</option>
+            <option value="vehicle">交通工具</option>
+          </select>
+        </template>
+
+        <template v-if="styleType === 'emoji'">
+          <label class="ml">表情类型：</label>
+          <select v-model="emojiType" @change="generate">
+            <option value="auto">自动</option>
+            <option value="happy">开心</option>
+            <option value="sad">伤心</option>
+            <option value="angry">愤怒</option>
+            <option value="surprised">惊讶</option>
+            <option value="love">爱心</option>
           </select>
         </template>
       </div>
@@ -62,9 +115,13 @@ const gridSize = ref(32) // 16, 32, 64
 const bgColor = ref('#e0e0e0')
 const cornerRadius = ref(16)
 const canvasRef = ref(null)
-const styleType = ref('human') // 'human' | 'animal'
+const styleType = ref('human') // 'human' | 'animal' | 'plant' | 'object' | 'emoji'
 const seed = ref('')
-const animalSpecies = ref('auto') // auto | cat | dog | bear | rabbit | fox
+const humanGender = ref('auto') // auto | male | female
+const animalSpecies = ref('auto') // auto | cat | dog | bear | rabbit | fox | panda | tiger | lion | wolf | deer
+const plantType = ref('auto') // auto | flower | tree | cactus | mushroom | leaf
+const objectType = ref('auto') // auto | gem | food | tool | house | vehicle
+const emojiType = ref('auto') // auto | happy | sad | angry | surprised | love
 
 // Preview canvas size: keep around ~256-384px visually
 const pixelScale = computed(() => {
@@ -180,21 +237,32 @@ function generateHuman() {
   const r = Math.floor(G * (0.38 + rnd() * 0.07))
   const { skin, hair, accent } = randomSkinPalette()
 
+  // Determine gender
+  const genderList = ['male', 'female']
+  const gender = humanGender.value === 'auto' ? rndChoice(genderList) : humanGender.value
+
   filledCells.value = []
 
-  // Face shape
-  const faceShapes = ['round', 'oval', 'square', 'diamond', 'long']
+  // Face shape (slightly different by gender)
+  const maleFaceShapes = ['round', 'square', 'diamond', 'long']
+  const femaleFaceShapes = ['round', 'oval', 'heart', 'diamond']
+  const faceShapes = gender === 'male' ? maleFaceShapes : femaleFaceShapes
   const faceShape = rndChoice(faceShapes)
+  
   if (faceShape === 'round') fillCircleSym(cx, cy, r, skin)
   else if (faceShape === 'oval') fillEllipseSym(cx, cy, r, Math.floor(r * 1.2), skin)
   else if (faceShape === 'square') fillRectSym(Math.floor(cx - r), Math.floor(cy - r), Math.floor(r * 2), Math.floor(r * 2), skin)
   else if (faceShape === 'diamond') fillDiamondSym(cx, cy, r, skin)
+  else if (faceShape === 'heart') fillEllipseSym(cx, cy + Math.floor(r * 0.1), Math.floor(r * 1.1), Math.floor(r * 1.0), skin)
   else fillEllipseSym(cx, cy, Math.floor(r * 0.9), Math.floor(r * 1.3), skin)
 
-  // Hair styles
-  const hairStyles = ['short', 'bangs', 'cap', 'side', 'bald']
+  // Hair styles (gender-specific)
+  const maleHairStyles = ['short', 'buzz', 'side', 'bald', 'messy']
+  const femaleHairStyles = ['long', 'bangs', 'curly', 'ponytail', 'bob']
+  const hairStyles = gender === 'male' ? maleHairStyles : femaleHairStyles
   const hairStyle = rndChoice(hairStyles)
   const hairline = Math.floor(cy - r * (0.24 + rnd() * 0.15))
+  
   if (hairStyle !== 'bald') {
     for (let y = 0; y < hairline; y++) {
       for (let x = 0; x < Math.ceil(G / 2); x++) {
@@ -205,13 +273,26 @@ function generateHuman() {
           if (faceShape === 'oval') return (dx*dx)/(r*r) + (dy*dy)/((r*1.2)*(r*1.2)) <= 1
           if (faceShape === 'square') return Math.abs(dx) <= r && Math.abs(dy) <= r
           if (faceShape === 'diamond') return Math.abs(dx) + Math.abs(dy) <= r
+          if (faceShape === 'heart') return (dx*dx)/((r*1.1)*(r*1.1)) + ((dy-Math.floor(r*0.1))*((dy-Math.floor(r*0.1))))/((r*1.0)*(r*1.0)) <= 1
           return (dx*dx)/((r*0.9)*(r*0.9)) + (dy*dy)/((r*1.3)*(r*1.3)) <= 1
         })()
         if (inside) {
-          const density = hairStyle === 'cap' ? 0.98 : hairStyle === 'bangs' ? 0.92 : 0.86
+          let density = 0.86
+          if (hairStyle === 'buzz') density = 0.95
+          else if (hairStyle === 'long' || hairStyle === 'curly') density = 0.92
+          else if (hairStyle === 'ponytail') density = 0.88
           if (rnd() < density) pushCell(x, y, hair)
         }
       }
+    }
+    
+    // Special hair features
+    if (hairStyle === 'ponytail' && gender === 'female') {
+      // Add ponytail at back
+      const ponytailX = Math.floor(cx + r * 0.8)
+      const ponytailY = Math.floor(cy)
+      const ponytailH = Math.max(2, Math.floor(r * 0.6))
+      fillRectSym(ponytailX, ponytailY, 2, ponytailH, hair)
     }
   }
 
@@ -276,20 +357,23 @@ function generateAnimal() {
   const r = Math.floor(G * (0.40 + rnd() * 0.06))
 
   // Species choose + palette
-  const speciesList = ['cat', 'dog', 'bear', 'rabbit', 'fox']
+  const speciesList = ['cat', 'dog', 'bear', 'rabbit', 'fox', 'panda', 'tiger', 'lion', 'wolf', 'deer']
   const species = animalSpecies.value === 'auto' ? rndChoice(speciesList) : animalSpecies.value
   const { fur, inner, dark } = randomFurPaletteFor(species)
 
   filledCells.value = []
 
   // Head shape per species
-  if (species === 'bear') fillCircleSym(cx, cy, r, fur)
+  if (species === 'bear' || species === 'panda') fillCircleSym(cx, cy, r, fur)
   else if (species === 'rabbit') fillEllipseSym(cx, cy, Math.floor(r * 0.95), Math.floor(r * 1.15), fur)
-  else if (species === 'fox') fillDiamondSym(cx, cy, r, fur)
+  else if (species === 'fox' || species === 'wolf') fillDiamondSym(cx, cy, r, fur)
+  else if (species === 'lion') fillCircleSym(cx, cy, Math.floor(r * 1.1), fur)
+  else if (species === 'deer') fillEllipseSym(cx, cy, Math.floor(r * 0.9), Math.floor(r * 1.2), fur)
+  else if (species === 'tiger') fillEllipseSym(cx, cy, Math.floor(r * 1.05), Math.floor(r * 1.1), fur)
   else fillCircleSym(cx, cy, r, fur)
 
   // Ears per species
-  if (species === 'cat' || species === 'fox') {
+  if (species === 'cat' || species === 'fox' || species === 'tiger') {
     const earSize = Math.max(2, Math.floor(r * 0.35))
     const earY = Math.max(0, Math.floor(cy - r - 1))
     const earX = Math.floor(cx - r * 0.65)
@@ -299,13 +383,13 @@ function generateAnimal() {
         if (rnd() < 0.7) pushCell(earX + j + 1, earY + i + 1, inner)
       }
     }
-  } else if (species === 'dog') {
+  } else if (species === 'dog' || species === 'wolf') {
     const earH = Math.max(2, Math.floor(r * 0.40))
     const earW = Math.max(1, Math.floor(r * 0.22))
     const earY = Math.floor(cy - r * 0.10)
     const earXLeft = Math.floor(cx - r - earW)
     fillRectSym(earXLeft, earY, earW, earH, fur)
-  } else if (species === 'bear') {
+  } else if (species === 'bear' || species === 'panda') {
     const er = Math.max(1, Math.floor(r * 0.25))
     fillCircleSym(Math.floor(cx - r * 0.55), Math.floor(cy - r * 0.80), er, fur)
     fillCircleSym(Math.floor(cx + r * 0.55), Math.floor(cy - r * 0.80), er, fur)
@@ -315,6 +399,33 @@ function generateAnimal() {
     const earY = Math.max(0, Math.floor(cy - r - earH * 0.2))
     const earXLeft = Math.floor(cx - r * 0.45)
     fillRectSym(earXLeft, earY, earW, earH, inner)
+  } else if (species === 'lion') {
+    // Lion mane
+    const maneR = Math.floor(r * 1.3)
+    for (let y = 0; y < G; y++) {
+      for (let x = 0; x < Math.ceil(G / 2); x++) {
+        const dx = (x + 0.5) - cx
+        const dy = (y + 0.5) - cy
+        const dist = Math.sqrt(dx*dx + dy*dy)
+        if (dist > r && dist <= maneR && rnd() < 0.6) {
+          pushCell(x, y, dark)
+        }
+      }
+    }
+    // Small round ears
+    const er = Math.max(1, Math.floor(r * 0.20))
+    fillCircleSym(Math.floor(cx - r * 0.60), Math.floor(cy - r * 0.85), er, fur)
+    fillCircleSym(Math.floor(cx + r * 0.60), Math.floor(cy - r * 0.85), er, fur)
+  } else if (species === 'deer') {
+    // Antlers
+    const antlerH = Math.max(2, Math.floor(r * 0.60))
+    const antlerY = Math.max(0, Math.floor(cy - r - antlerH * 0.5))
+    const antlerXLeft = Math.floor(cx - r * 0.40)
+    fillRectSym(antlerXLeft, antlerY, 1, antlerH, dark)
+    // Antler branches
+    for (let i = 1; i < antlerH; i += 2) {
+      fillRectSym(antlerXLeft - 1, antlerY + i, 2, 1, dark)
+    }
   }
 
   // Eyes
@@ -348,12 +459,257 @@ function generateAnimal() {
   }
 }
 
+function generatePlant() {
+  const G = gridSize.value
+  const cx = (G - 1) / 2
+  const cy = (G - 1) / 2
+  const r = Math.floor(G * (0.35 + rnd() * 0.08))
+  
+  const plantTypes = ['flower', 'tree', 'cactus', 'mushroom', 'leaf']
+  const plant = plantType.value === 'auto' ? rndChoice(plantTypes) : plantType.value
+  const { primary, secondary, accent } = randomPlantPalette(plant)
+  
+  filledCells.value = []
+  
+  if (plant === 'flower') {
+    // Flower center
+    fillCircleSym(cx, cy, Math.floor(r * 0.3), accent)
+    // Petals
+    const petalCount = 5 + Math.floor(rnd() * 3)
+    for (let i = 0; i < petalCount; i++) {
+      const angle = (i / petalCount) * Math.PI * 2
+      const px = cx + Math.cos(angle) * r * 0.6
+      const py = cy + Math.sin(angle) * r * 0.6
+      fillCircleSym(Math.floor(px), Math.floor(py), Math.floor(r * 0.25), primary)
+    }
+    // Stem
+    const stemH = Math.floor(G * 0.4)
+    fillRectSym(Math.floor(cx), Math.floor(cy + r * 0.5), 2, stemH, secondary)
+  } else if (plant === 'tree') {
+    // Trunk
+    const trunkW = Math.max(2, Math.floor(r * 0.3))
+    const trunkH = Math.floor(G * 0.4)
+    fillRectSym(Math.floor(cx - trunkW/2), Math.floor(cy + r * 0.2), trunkW, trunkH, secondary)
+    // Crown
+    fillCircleSym(cx, cy - Math.floor(r * 0.2), r, primary)
+  } else if (plant === 'cactus') {
+    // Main body
+    const cactusW = Math.max(3, Math.floor(r * 0.6))
+    const cactusH = Math.floor(G * 0.7)
+    fillRectSym(Math.floor(cx - cactusW/2), Math.floor(cy - cactusH/2), cactusW, cactusH, primary)
+    // Arms
+    const armW = Math.max(2, Math.floor(cactusW * 0.7))
+    const armH = Math.floor(cactusH * 0.4)
+    fillRectSym(Math.floor(cx - cactusW/2 - armW), Math.floor(cy - armH/2), armW, armH, primary)
+    fillRectSym(Math.floor(cx + cactusW/2), Math.floor(cy - armH/2), armW, armH, primary)
+    // Spikes
+    for (let i = 0; i < cactusH; i += 3) {
+      pushCell(Math.floor(cx - cactusW/2 - 1), Math.floor(cy - cactusH/2 + i), accent)
+      pushCell(Math.floor(cx + cactusW/2 + 1), Math.floor(cy - cactusH/2 + i), accent)
+    }
+  } else if (plant === 'mushroom') {
+    // Cap
+    fillEllipseSym(cx, cy - Math.floor(r * 0.3), r, Math.floor(r * 0.6), primary)
+    // Spots
+    for (let i = 0; i < 5; i++) {
+      const spotX = cx + (rnd() - 0.5) * r * 1.5
+      const spotY = cy - Math.floor(r * 0.3) + (rnd() - 0.5) * r * 0.8
+      fillCircleSym(Math.floor(spotX), Math.floor(spotY), Math.max(1, Math.floor(r * 0.15)), accent)
+    }
+    // Stem
+    const stemW = Math.max(2, Math.floor(r * 0.4))
+    const stemH = Math.floor(r * 0.8)
+    fillRectSym(Math.floor(cx - stemW/2), Math.floor(cy), stemW, stemH, secondary)
+  } else if (plant === 'leaf') {
+    // Leaf shape
+    fillEllipseSym(cx, cy, Math.floor(r * 0.8), r, primary)
+    // Veins
+    fillRectSym(Math.floor(cx), Math.floor(cy - r), 1, Math.floor(r * 2), secondary)
+    for (let i = 1; i <= 3; i++) {
+      const veinY = cy - r + (i * r * 2 / 4)
+      const veinW = Math.floor(r * 0.6 / i)
+      fillRectSym(Math.floor(cx - veinW), Math.floor(veinY), veinW, 1, secondary)
+      fillRectSym(Math.floor(cx + 1), Math.floor(veinY), veinW, 1, secondary)
+    }
+  }
+}
+
+function generateObject() {
+  const G = gridSize.value
+  const cx = (G - 1) / 2
+  const cy = (G - 1) / 2
+  const r = Math.floor(G * (0.35 + rnd() * 0.08))
+  
+  const objectTypes = ['gem', 'food', 'tool', 'house', 'vehicle']
+  const obj = objectType.value === 'auto' ? rndChoice(objectTypes) : objectType.value
+  const { primary, secondary, accent } = randomObjectPalette(obj)
+  
+  filledCells.value = []
+  
+  if (obj === 'gem') {
+    // Diamond shape
+    fillDiamondSym(cx, cy, r, primary)
+    // Facets
+    fillDiamondSym(cx, cy, Math.floor(r * 0.7), secondary)
+    fillDiamondSym(cx, cy, Math.floor(r * 0.4), accent)
+  } else if (obj === 'food') {
+    const foods = ['apple', 'cake', 'pizza']
+    const food = rndChoice(foods)
+    if (food === 'apple') {
+      fillCircleSym(cx, cy, r, primary)
+      // Stem
+      fillRectSym(Math.floor(cx), Math.floor(cy - r), 1, 2, secondary)
+      // Leaf
+      fillRectSym(Math.floor(cx + 1), Math.floor(cy - r), 2, 1, accent)
+    } else if (food === 'cake') {
+      // Base
+      fillRectSym(Math.floor(cx - r), Math.floor(cy), Math.floor(r * 2), Math.floor(r * 0.8), primary)
+      // Frosting
+      fillRectSym(Math.floor(cx - r), Math.floor(cy - Math.floor(r * 0.3)), Math.floor(r * 2), Math.floor(r * 0.3), secondary)
+      // Cherry
+      fillCircleSym(cx, cy - Math.floor(r * 0.5), 1, accent)
+    } else { // pizza
+      fillCircleSym(cx, cy, r, primary)
+      // Toppings
+      for (let i = 0; i < 4; i++) {
+        const toppingX = cx + (rnd() - 0.5) * r * 1.2
+        const toppingY = cy + (rnd() - 0.5) * r * 1.2
+        fillCircleSym(Math.floor(toppingX), Math.floor(toppingY), 1, secondary)
+      }
+    }
+  } else if (obj === 'tool') {
+    const tools = ['hammer', 'wrench', 'screwdriver']
+    const tool = rndChoice(tools)
+    if (tool === 'hammer') {
+      // Handle
+      fillRectSym(Math.floor(cx), Math.floor(cy), 2, Math.floor(r * 1.5), secondary)
+      // Head
+      fillRectSym(Math.floor(cx - r * 0.5), Math.floor(cy - r * 0.5), Math.floor(r), Math.floor(r * 0.6), primary)
+    } else if (tool === 'wrench') {
+      // Handle
+      fillRectSym(Math.floor(cx), Math.floor(cy + r * 0.3), 2, Math.floor(r), secondary)
+      // Head
+      fillCircleSym(cx, cy - Math.floor(r * 0.3), Math.floor(r * 0.5), primary)
+    } else { // screwdriver
+      // Handle
+      fillRectSym(Math.floor(cx), Math.floor(cy + r * 0.2), 3, Math.floor(r * 0.8), secondary)
+      // Shaft
+      fillRectSym(Math.floor(cx + 1), Math.floor(cy - r * 0.5), 1, Math.floor(r * 0.7), primary)
+    }
+  } else if (obj === 'house') {
+    // Base
+    fillRectSym(Math.floor(cx - r), Math.floor(cy), Math.floor(r * 2), Math.floor(r), primary)
+    // Roof
+    for (let i = 0; i < r; i++) {
+      fillRectSym(Math.floor(cx - r + i), Math.floor(cy - i), Math.floor((r - i) * 2), 1, secondary)
+    }
+    // Door
+    fillRectSym(Math.floor(cx - 1), Math.floor(cy + Math.floor(r * 0.3)), 2, Math.floor(r * 0.7), accent)
+    // Window
+    fillRectSym(Math.floor(cx + r * 0.3), Math.floor(cy + Math.floor(r * 0.1)), 2, 2, accent)
+  } else if (obj === 'vehicle') {
+    const vehicles = ['car', 'plane', 'boat']
+    const vehicle = rndChoice(vehicles)
+    if (vehicle === 'car') {
+      // Body
+      fillRectSym(Math.floor(cx - r), Math.floor(cy), Math.floor(r * 2), Math.floor(r * 0.6), primary)
+      // Wheels
+      fillCircleSym(Math.floor(cx - r * 0.6), Math.floor(cy + r * 0.6), Math.floor(r * 0.3), secondary)
+      fillCircleSym(Math.floor(cx + r * 0.6), Math.floor(cy + r * 0.6), Math.floor(r * 0.3), secondary)
+      // Windows
+      fillRectSym(Math.floor(cx - r * 0.5), Math.floor(cy - Math.floor(r * 0.3)), Math.floor(r), Math.floor(r * 0.3), accent)
+    } else if (vehicle === 'plane') {
+      // Body
+      fillEllipseSym(cx, cy, Math.floor(r * 1.2), Math.floor(r * 0.4), primary)
+      // Wings
+      fillRectSym(Math.floor(cx - r * 1.5), Math.floor(cy), Math.floor(r * 3), Math.floor(r * 0.2), secondary)
+      // Tail
+      fillRectSym(Math.floor(cx + r * 0.8), Math.floor(cy - r * 0.5), Math.floor(r * 0.4), Math.floor(r), secondary)
+    } else { // boat
+      // Hull
+      fillEllipseSym(cx, cy + Math.floor(r * 0.3), Math.floor(r * 1.2), Math.floor(r * 0.5), primary)
+      // Mast
+      fillRectSym(Math.floor(cx), Math.floor(cy - r), 1, Math.floor(r * 1.3), secondary)
+      // Sail
+      fillRectSym(Math.floor(cx + 1), Math.floor(cy - r * 0.8), Math.floor(r * 0.6), Math.floor(r * 0.8), accent)
+    }
+  }
+}
+
+function generateEmoji() {
+  const G = gridSize.value
+  const cx = (G - 1) / 2
+  const cy = (G - 1) / 2
+  const r = Math.floor(G * (0.40 + rnd() * 0.05))
+  
+  const emojiTypes = ['happy', 'sad', 'angry', 'surprised', 'love']
+  const emoji = emojiType.value === 'auto' ? rndChoice(emojiTypes) : emojiType.value
+  const { face, accent, feature } = randomEmojiPalette(emoji)
+  
+  filledCells.value = []
+  
+  // Base face
+  fillCircleSym(cx, cy, r, face)
+  
+  // Eyes
+  const eyeY = Math.floor(cy - r * 0.25)
+  const eyeGap = Math.max(2, Math.floor(r * 0.4))
+  const leftEyeX = Math.floor(cx - eyeGap)
+  
+  if (emoji === 'happy') {
+    // Smiling eyes
+    fillRectSym(leftEyeX, eyeY, 2, 1, feature)
+    fillRectSym(leftEyeX, eyeY + 1, 1, 1, feature)
+    // Smile
+    const mouthY = Math.floor(cy + r * 0.2)
+    fillRectSym(Math.floor(cx - r * 0.3), mouthY, Math.floor(r * 0.6), 1, feature)
+    fillRectSym(Math.floor(cx - r * 0.2), mouthY + 1, Math.floor(r * 0.4), 1, feature)
+  } else if (emoji === 'sad') {
+    // Sad eyes
+    fillRectSym(leftEyeX, eyeY, 2, 2, feature)
+    // Frown
+    const mouthY = Math.floor(cy + r * 0.3)
+    fillRectSym(Math.floor(cx - r * 0.2), mouthY, Math.floor(r * 0.4), 1, feature)
+    fillRectSym(Math.floor(cx - r * 0.3), mouthY - 1, Math.floor(r * 0.6), 1, feature)
+    // Tear
+    fillRectSym(Math.floor(cx - eyeGap - 1), eyeY + 3, 1, 3, accent)
+  } else if (emoji === 'angry') {
+    // Angry eyes
+    fillRectSym(leftEyeX, eyeY, 2, 2, feature)
+    // Angry brows
+    fillRectSym(leftEyeX - 1, eyeY - 1, 3, 1, feature)
+    // Angry mouth
+    const mouthY = Math.floor(cy + r * 0.3)
+    fillRectSym(Math.floor(cx - r * 0.2), mouthY, Math.floor(r * 0.4), 2, feature)
+  } else if (emoji === 'surprised') {
+    // Wide eyes
+    fillCircleSym(Math.floor(cx - eyeGap), eyeY, 2, feature)
+    fillCircleSym(Math.floor(cx + eyeGap), eyeY, 2, feature)
+    // Open mouth
+    const mouthY = Math.floor(cy + r * 0.2)
+    fillCircleSym(cx, mouthY, Math.floor(r * 0.15), feature)
+  } else if (emoji === 'love') {
+    // Heart eyes
+    fillDiamondSym(Math.floor(cx - eyeGap), eyeY, 2, accent)
+    fillDiamondSym(Math.floor(cx + eyeGap), eyeY, 2, accent)
+    // Kiss mouth
+    const mouthY = Math.floor(cy + r * 0.2)
+    fillCircleSym(cx, mouthY, Math.floor(r * 0.12), feature)
+  }
+}
+
 function generate() {
   updateRng()
   if (styleType.value === 'human') {
     generateHuman()
-  } else {
+  } else if (styleType.value === 'animal') {
     generateAnimal()
+  } else if (styleType.value === 'plant') {
+    generatePlant()
+  } else if (styleType.value === 'object') {
+    generateObject()
+  } else if (styleType.value === 'emoji') {
+    generateEmoji()
   }
   renderAll()
 }
@@ -411,6 +767,102 @@ function randomFurPaletteFor(spec) {
   const inner = hslToHex((hue + 20) % 360, 20 + rnd() * 25, 75 + rnd() * 10)
   const dark = hslToHex((hue + 200) % 360, 50, 18 + rnd() * 10)
   return { fur, inner, dark }
+}
+
+function randomPlantPalette(plant) {
+  const palettes = {
+    flower: [
+      { primary: '#FF69B4', secondary: '#228B22', accent: '#FFD700' },
+      { primary: '#FF6347', secondary: '#32CD32', accent: '#FFFF00' },
+      { primary: '#9370DB', secondary: '#006400', accent: '#FFA500' },
+      { primary: '#FF1493', secondary: '#228B22', accent: '#FFFFFF' }
+    ],
+    tree: [
+      { primary: '#228B22', secondary: '#8B4513', accent: '#32CD32' },
+      { primary: '#006400', secondary: '#A0522D', accent: '#90EE90' },
+      { primary: '#2E8B57', secondary: '#D2691E', accent: '#98FB98' }
+    ],
+    cactus: [
+      { primary: '#228B22', secondary: '#8B4513', accent: '#FFFF00' },
+      { primary: '#32CD32', secondary: '#A0522D', accent: '#FF69B4' },
+      { primary: '#006400', secondary: '#D2691E', accent: '#FF6347' }
+    ],
+    mushroom: [
+      { primary: '#FF6347', secondary: '#F5F5DC', accent: '#FFFFFF' },
+      { primary: '#8B4513', secondary: '#F5DEB3', accent: '#FFD700' },
+      { primary: '#DC143C', secondary: '#FFFAF0', accent: '#FFFF00' }
+    ],
+    leaf: [
+      { primary: '#228B22', secondary: '#006400', accent: '#90EE90' },
+      { primary: '#32CD32', secondary: '#2E8B57', accent: '#98FB98' },
+      { primary: '#9ACD32', secondary: '#556B2F', accent: '#ADFF2F' }
+    ]
+  }
+  
+  const plantPalettes = palettes[plant] || palettes.flower
+  return rndChoice(plantPalettes)
+}
+
+function randomObjectPalette(obj) {
+  const palettes = {
+    gem: [
+      { primary: '#FF1493', secondary: '#9370DB', accent: '#FFFFFF' },
+      { primary: '#00CED1', secondary: '#4169E1', accent: '#E0FFFF' },
+      { primary: '#FFD700', secondary: '#FF8C00', accent: '#FFFACD' },
+      { primary: '#32CD32', secondary: '#228B22', accent: '#F0FFF0' }
+    ],
+    food: [
+      { primary: '#FF6347', secondary: '#228B22', accent: '#FFFF00' },
+      { primary: '#D2691E', secondary: '#FFB6C1', accent: '#FF0000' },
+      { primary: '#FFD700', secondary: '#FF4500', accent: '#8B4513' }
+    ],
+    tool: [
+      { primary: '#696969', secondary: '#8B4513', accent: '#FF6347' },
+      { primary: '#2F4F4F', secondary: '#D2691E', accent: '#FFD700' },
+      { primary: '#708090', secondary: '#A0522D', accent: '#FF4500' }
+    ],
+    house: [
+      { primary: '#8B4513', secondary: '#FF6347', accent: '#FFD700' },
+      { primary: '#A0522D', secondary: '#4169E1', accent: '#FFFF00' },
+      { primary: '#D2691E', secondary: '#228B22', accent: '#FF69B4' }
+    ],
+    vehicle: [
+      { primary: '#FF6347', secondary: '#000000', accent: '#FFFFFF' },
+      { primary: '#4169E1', secondary: '#696969', accent: '#FFD700' },
+      { primary: '#32CD32', secondary: '#2F4F4F', accent: '#FF1493' }
+    ]
+  }
+  
+  const objectPalettes = palettes[obj] || palettes.gem
+  return rndChoice(objectPalettes)
+}
+
+function randomEmojiPalette(emoji) {
+  const palettes = {
+    happy: [
+      { face: '#FFD700', accent: '#FF69B4', feature: '#000000' },
+      { face: '#FFFF00', accent: '#FF1493', feature: '#2F4F4F' }
+    ],
+    sad: [
+      { face: '#87CEEB', accent: '#4169E1', feature: '#000000' },
+      { face: '#B0C4DE', accent: '#6495ED', feature: '#2F4F4F' }
+    ],
+    angry: [
+      { face: '#FF6347', accent: '#DC143C', feature: '#000000' },
+      { face: '#FF4500', accent: '#8B0000', feature: '#FFFFFF' }
+    ],
+    surprised: [
+      { face: '#FFE4B5', accent: '#FF8C00', feature: '#000000' },
+      { face: '#F5DEB3', accent: '#DAA520', feature: '#2F4F4F' }
+    ],
+    love: [
+      { face: '#FFB6C1', accent: '#FF1493', feature: '#8B0000' },
+      { face: '#FFC0CB', accent: '#DC143C', feature: '#000000' }
+    ]
+  }
+  
+  const emojiPalettes = palettes[emoji] || palettes.happy
+  return rndChoice(emojiPalettes)
 }
 
 function drawRoundedRect(ctx, w, h, r) {
