@@ -6,6 +6,12 @@
 
     <div class="controls">
       <div class="row">
+        <label>风格：</label>
+        <select v-model="styleType" @change="generate">
+          <option value="human">人物</option>
+          <option value="animal">动物</option>
+        </select>
+
         <label>尺寸：</label>
         <select v-model.number="gridSize" @change="onChangeSize">
           <option :value="16">16 × 16</option>
@@ -38,6 +44,7 @@ const gridSize = ref(32) // 16, 32, 64
 const bgColor = ref('#e0e0e0')
 const cornerRadius = ref(16)
 const canvasRef = ref(null)
+const styleType = ref('human') // 'human' | 'animal'
 
 // Preview canvas size: keep around ~256-384px visually
 const pixelScale = computed(() => {
@@ -77,25 +84,155 @@ function pickPalette() {
   return [c1, c2, c3]
 }
 
-function generate() {
-  // Choose palette and fill probability
-  fgPalette.value = pickPalette()
-  const prob = 0.52 // fill probability
+function randomSkinPalette() {
+  // skin tones around warm hues
+  const base = (20 + Math.random() * 40) % 360
+  const skin = hslToHex(base, 35 + Math.random() * 20, 70 + Math.random() * 10)
+  const hair = hslToHex((base + 20) % 360, 25 + Math.random() * 20, 20 + Math.random() * 10)
+  const accent = hslToHex((base + 320) % 360, 60, 50)
+  return { skin, hair, accent }
+}
 
-  const half = Math.ceil(gridSize.value / 2)
-  const cells = []
-  for (let y = 0; y < gridSize.value; y++) {
+function randomFurPalette() {
+  const base = (Math.random() * 360)
+  const fur = hslToHex(base, 35 + Math.random() * 30, 45 + Math.random() * 20)
+  const inner = hslToHex((base + 20) % 360, 25 + Math.random() * 20, 75 + Math.random() * 10)
+  const dark = hslToHex((base + 200) % 360, 40 + Math.random() * 20, 18 + Math.random() * 10)
+  return { fur, inner, dark }
+}
+
+function mirrorXOf(x) { return gridSize.value - 1 - x }
+function pushCell(x, y, color) {
+  filledCells.value.push({ x, y, color })
+  const mx = mirrorXOf(x)
+  if (mx !== x) filledCells.value.push({ x: mx, y, color })
+}
+
+function fillCircleSym(cx, cy, r, color) {
+  const G = gridSize.value
+  const half = Math.ceil(G / 2)
+  for (let y = 0; y < G; y++) {
     for (let x = 0; x < half; x++) {
-      const fill = Math.random() < prob
-      if (fill) {
-        const color = fgPalette.value[Math.floor(Math.random() * fgPalette.value.length)]
-        cells.push({ x, y, color })
-        const mirrorX = gridSize.value - 1 - x
-        if (mirrorX !== x) cells.push({ x: mirrorX, y, color })
+      const dx = (x + 0.5) - cx
+      const dy = (y + 0.5) - cy
+      if (dx*dx + dy*dy <= r*r) pushCell(x, y, color)
+    }
+  }
+}
+
+function fillRectSym(x, y, w, h, color) {
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      pushCell(x + i, y + j, color)
+    }
+  }
+}
+
+function generateHuman() {
+  const G = gridSize.value
+  const cx = (G - 1) / 2
+  const cy = (G - 1) / 2
+  const r = Math.floor(G * (0.38 + Math.random() * 0.07))
+  const { skin, hair, accent } = randomSkinPalette()
+
+  filledCells.value = []
+
+  // Head base
+  fillCircleSym(cx, cy, r, skin)
+
+  // Hair: upper cap inside head
+  const hairline = Math.floor(cy - r * (0.25 + Math.random() * 0.15))
+  for (let y = 0; y < hairline; y++) {
+    for (let x = 0; x < Math.ceil(G / 2); x++) {
+      const dx = (x + 0.5) - cx
+      const dy = (y + 0.5) - cy
+      if (dx*dx + dy*dy <= r*r) {
+        if (Math.random() < 0.95) pushCell(x, y, hair)
       }
     }
   }
-  filledCells.value = cells
+
+  // Eyes
+  const eyeY = Math.floor(cy - r * (0.18 + Math.random() * 0.08))
+  const eyeW = Math.max(1, Math.floor(G * 0.04))
+  const eyeH = Math.max(1, Math.floor(G * 0.04))
+  const eyeGap = Math.max(2, Math.floor(r * 0.35))
+  const leftEyeX = Math.floor(cx - eyeGap - eyeW)
+  fillRectSym(leftEyeX, eyeY, eyeW, eyeH, '#111')
+
+  // Nose (two-pixel vertical, centered-ish)
+  const noseY = Math.floor(cy)
+  const noseXLeft = Math.floor(cx - 1)
+  fillRectSym(noseXLeft, noseY, 1, Math.max(1, Math.floor(G * 0.03)), '#333')
+
+  // Mouth
+  const mouthY = Math.floor(cy + r * (0.22 + Math.random() * 0.08))
+  const mouthW = Math.max(2, Math.floor(G * 0.06))
+  const mouthXLeft = Math.floor(cx - mouthW - 1)
+  fillRectSym(mouthXLeft, mouthY, mouthW, 1, accent)
+}
+
+function generateAnimal() {
+  const G = gridSize.value
+  const cx = (G - 1) / 2
+  const cy = (G - 1) / 2
+  const r = Math.floor(G * (0.40 + Math.random() * 0.06))
+  const { fur, inner, dark } = randomFurPalette()
+
+  filledCells.value = []
+
+  // Head base (round)
+  fillCircleSym(cx, cy, r, fur)
+
+  // Ears (triangles near top)
+  const earSize = Math.max(2, Math.floor(r * 0.35))
+  const earBaseY = Math.floor(cy - r - 1)
+  const earBaseX = Math.floor(cx - r * 0.65)
+  for (let i = 0; i < earSize; i++) {
+    for (let j = 0; j <= i; j++) {
+      pushCell(earBaseX + j, earBaseY + i, fur)
+      if (Math.random() < 0.8) pushCell(earBaseX + j + 1, earBaseY + i + 1, inner)
+    }
+  }
+
+  // Eyes
+  const eyeY = Math.floor(cy - r * 0.20)
+  const eyeW = Math.max(1, Math.floor(G * 0.05))
+  const eyeH = Math.max(1, Math.floor(G * 0.05))
+  const eyeGap = Math.max(2, Math.floor(r * 0.30))
+  const leftEyeX = Math.floor(cx - eyeGap - eyeW)
+  fillRectSym(leftEyeX, eyeY, eyeW, eyeH, '#111')
+
+  // Nose (small triangle-ish)
+  const noseY = Math.floor(cy)
+  const noseXLeft = Math.floor(cx - 1)
+  fillRectSym(noseXLeft, noseY, 1, 1, dark)
+  fillRectSym(noseXLeft, noseY + 1, 1, 1, dark)
+
+  // Muzzle (lighter block below nose)
+  const muzzleY = noseY + 1
+  const muzzleW = Math.max(2, Math.floor(G * 0.10))
+  const muzzleH = Math.max(1, Math.floor(G * 0.06))
+  const muzzleXLeft = Math.floor(cx - muzzleW - 1)
+  const muzzleColor = inner
+  fillRectSym(muzzleXLeft, muzzleY, muzzleW, muzzleH, muzzleColor)
+
+  // Whiskers (lines on cheeks)
+  const whiskerY = muzzleY + Math.max(0, Math.floor(muzzleH / 2))
+  for (let k = 0; k < 2; k++) {
+    const y = whiskerY + k
+    const w = Math.max(2, Math.floor(G * 0.12))
+    const xLeft = Math.floor(cx - w - 2)
+    fillRectSym(xLeft, y, w, 1, dark)
+  }
+}
+
+function generate() {
+  if (styleType.value === 'human') {
+    generateHuman()
+  } else {
+    generateAnimal()
+  }
   renderAll()
 }
 
